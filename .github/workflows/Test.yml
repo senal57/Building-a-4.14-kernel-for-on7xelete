@@ -1,0 +1,73 @@
+name: Build ZephyrKernel + BakaSU (on7xelte)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Install Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ccache curl flex git \
+            libncurses5-dev libssl-dev python2 python3 unzip wget zip
+
+      - name: Clone ZephyrKernel Source
+        run: |
+          git clone https://github.com/Exynos7870-Revived-Beta/android_kernel_samsung_exynos7870.git kernel
+          cd kernel
+          git config user.name "senal57"
+          git config user.email "senal57@users.noreply.github.com"
+
+      - name: Cherry-Pick Gonic's BakaSU Commits
+        working-directory: kernel
+        run: |
+          git remote add gonic https://github.com
+          git fetch gonic
+          git cherry-pick 2be6efa7187116bce373e5cfdcacc91a1de7b274
+          git cherry-pick 150109abf03b5c86c6fc8c847dfa293fb77ee2ea
+          git submodule update --init --recursive
+
+      - name: Enable BakaSU in Defconfig
+        working-directory: kernel
+        run: |
+          DEFCONFIG=$(ls arch/arm64/configs/*on7xelte* | head -n 1 | xargs basename)
+          echo "Using defconfig: $DEFCONFIG"
+          echo "CONFIG_KSU=y" >> arch/arm64/configs/$DEFCONFIG
+          echo "CONFIG_KSU_MANUAL_HOOK=y" >> arch/arm64/configs/$DEFCONFIG
+
+      - name: Clone ARM64 Toolchain & Compile Image
+        working-directory: kernel
+        run: |
+          git clone --depth=1 https://github.com ../toolchain
+          export ARCH=arm64
+          export SUBARCH=arm64
+          export CROSS_COMPILE=$(pwd)/../toolchain/bin/aarch64-linux-android-
+          DEFCONFIG=$(ls arch/arm64/configs/*on7xelte* | head -n 1 | xargs basename)
+          mkdir -p out
+          make O=out $DEFCONFIG
+          make O=out -j$(nproc) Image
+
+      - name: Repack into ZephyrKernel v1.0 VANILLA Boot Image
+        run: |
+          mkdir -p repack && cd repack
+          wget -q "https://github.com" -O base.img
+          wget -q "https://github.com" -O magisk.zip
+          unzip -q magisk.zip lib/x86_64/libmagiskboot.so
+          chmod +x lib/x86_64/libmagiskboot.so
+          ./lib/x86_64/libmagiskboot.so unpack base.img
+          cp ../kernel/out/arch/arm64/boot/Image kernel
+          ./lib/x86_64/libmagiskboot.so repack base.img ZephyrKernel-v1.0_on7xelte_BakaSU.img
+          echo -n "SEANDROIDENFORCE" >> ZephyrKernel-v1.0_on7xelte_BakaSU.img
+
+      - name: Upload Flashable Boot Image & Raw Kernel
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZephyrKernel-on7xelte-BakaSU
+          path: |
+            repack/ZephyrKernel-v1.0_on7xelte_BakaSU.img
+            kernel/out/arch/arm64/boot/Image
