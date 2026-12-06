@@ -1,0 +1,54 @@
+name: Build 4.14 J7 Prime (Zephyr Base)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout Workflow Repo
+        uses: actions/checkout@v4
+
+      - name: Clone 4.14 OpenELA & ZephyrKernel v1.0
+        run: |
+          HOST="https://github.com"
+          REPO_414="openela/kernel-lts.git"
+          REPO_ZEPHYR="Exynos7870-Revived-Beta/android_kernel_samsung_exynos7870.git"
+          git clone --depth=1 -b linux-4.14.y "${HOST}/${REPO_414}" k414
+          git clone --depth=1 "${HOST}/${REPO_ZEPHYR}" k318
+
+      - name: Copy J7 Prime Files From Zephyr Into 4.14
+        run: |
+          cp k318/arch/arm64/configs/exynos7870-on7xelte_defconfig k414/arch/arm64/configs/
+          mkdir -p k414/arch/arm64/boot/dts/exynos
+          cp -rn k318/arch/arm64/boot/dts/*.dts* k414/arch/arm64/boot/dts/exynos/ || true
+          cp -rn k318/arch/arm64/boot/dts/include k414/arch/arm64/boot/dts/ || true
+          cp -rn k318/drivers/soc/samsung k414/drivers/soc/ || true
+          cp -rn k318/drivers/video/fbdev/exynos k414/drivers/video/fbdev/ || true
+          cp -rn k318/drivers/media/platform/exynos k414/drivers/media/platform/ || true
+          cp -rn k318/drivers/gpu/arm k414/drivers/gpu/ || true
+
+      - name: Install Clang 14 Compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ccache curl flex git libssl-dev libncurses5-dev unzip zip clang-14 lld-14 gcc-aarch64-linux-gnu
+
+      - name: Compile 4.14 Kernel
+        run: |
+          cd k414
+          export ARCH=arm64
+          export SUBARCH=arm64
+          export CC=clang-14
+          export LD=ld.lld-14
+          export CROSS_COMPILE=aarch64-linux-gnu-
+          mkdir -p out
+          make O=out exynos7870-on7xelte_defconfig
+          make O=out -j$(nproc)
+
+      - name: Upload Kernel Image
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: 4.14-on7xelte-Image
+          path: k414/out/arch/arm64/boot/Image*
