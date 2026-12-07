@@ -1,0 +1,82 @@
+name: Build Kali NetHunter Kernel (on7xelte)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Install Build Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ccache curl flex git libncurses5-dev libssl-dev libxml2-utils lzop python3 wget zip device-tree-compiler
+
+      - name: Clone Toolchain (GCC 4.9)
+        run: |
+          git clone --depth=1 https://github.com toolchain
+
+      - name: Clone Exynos 7870 3.18 Kernel Source
+        run: |
+          git clone --depth=1 -b lineage-19.1 https://github.com kernel
+
+      - name: Clone Kali NetHunter Kernel Builder
+        run: |
+          git clone --depth=1 https://gitlab.com nh-builder
+
+      - name: Apply NetHunter Patches & Defconfig
+        working-directory: kernel
+        run: |
+          for patch in ../nh-builder/patches/3.18/*.patch; do
+            patch -p1 --forward < "$patch" || true
+          done
+
+          DEFCONFIG="arch/arm64/configs/exynos7870-on7xelte_defconfig"
+          cat << 'EOF' >> $DEFCONFIG
+          CONFIG_MAC80211=y
+          CONFIG_MAC80211_MESH=y
+          CONFIG_CFG80211=y
+          CONFIG_CFG80211_WEXT=y
+          CONFIG_RFKILL=y
+          CONFIG_USB_NET_DRIVERS=y
+          CONFIG_ATH9K_HTC=y
+          CONFIG_CARL9170=y
+          CONFIG_RT2X00=y
+          CONFIG_RT2800USB=y
+          CONFIG_RTL8187=y
+          CONFIG_USB_GADGET=y
+          CONFIG_USB_G_ANDROID=y
+          CONFIG_USB_CONFIGFS_F_HID=y
+          CONFIG_BT=y
+          CONFIG_BT_RFCOMM=y
+          CONFIG_BT_RFCOMM_TTY=y
+          CONFIG_BT_HCIBTUSB=y
+          CONFIG_MODULES=y
+          CONFIG_MODULE_UNLOAD=y
+          CONFIG_DEVPTS_MULTIPLE_INSTANCES=y
+          EOF
+
+      - name: Compile Kernel Image & DTBs
+        working-directory: kernel
+        run: |
+          export ARCH=arm64
+          export SUBARCH=arm64
+          export CROSS_COMPILE=$(pwd)/../toolchain/bin/aarch64-linux-android-
+          export ANDROID_MAJOR_VERSION=q
+
+          make exynos7870-on7xelte_defconfig
+          make -j$(nproc) Image dtbs
+
+      - name: Package Image and DTB
+        run: |
+          mkdir -p out
+          cp kernel/arch/arm64/boot/Image out/
+          cat kernel/arch/arm64/boot/dts/exynos7870-on7xelte_*.dtb > out/dtb
+          zip -r9 NetHunter-on7xelte-Image-DTB.zip out/
+
+      - name: Upload Build Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NetHunter-on7xelte-Kernel
+          path: NetHunter-on7xelte-Image-DTB.zip
