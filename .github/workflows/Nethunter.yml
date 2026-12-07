@@ -1,4 +1,4 @@
-name: Build Kali NetHunter Kernel (on7xelte)
+name: Build Kali NetHunter Kernel (5.10 on7xelte)
 
 on:
   workflow_dispatch:
@@ -8,30 +8,31 @@ jobs:
     runs-on: ubuntu-22.04
 
     steps:
-      - name: Install Build Dependencies
+      - name: Install Build Dependencies & GCC 11.4
         run: |
           sudo apt-get update
-          sudo apt-get install -y bc bison build-essential ccache curl flex git libncurses5-dev libssl-dev libxml2-utils lzop python3 wget zip device-tree-compiler
+          sudo apt-get install -y bc bison build-essential ccache curl flex git libncurses5-dev libssl-dev libxml2-utils lzop python3 wget zip device-tree-compiler gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu
 
-      - name: Clone Toolchain (GCC 4.9)
+      - name: Clone 5.10 Exynos 7870 Kernel Source
         run: |
-          git clone --depth=1 https://github.com toolchain
-
-      - name: Clone Exynos 7870 3.18 Kernel Source
-        run: |
-          git clone --depth=1 -b lineage-19.1 https://github.com kernel
+          # Replace <YOUR_USER>/<YOUR_5.10_REPO> and <BRANCH> with your actual 5.10 kernel repo
+          git clone --depth=1 -b <BRANCH> https://github.com<YOUR_USER>/<YOUR_5.10_REPO>.git kernel
 
       - name: Clone Kali NetHunter Kernel Builder
         run: |
           git clone --depth=1 https://gitlab.com nh-builder
 
-      - name: Apply NetHunter Patches & Defconfig
+      - name: Apply NetHunter 5.10 Patches & Defconfig
         working-directory: kernel
         run: |
-          for patch in ../nh-builder/patches/3.18/*.patch; do
-            patch -p1 --forward < "$patch" || true
-          done
+          # Apply 5.10 patches if present in nh-builder
+          if [ -d "../nh-builder/patches/5.10" ]; then
+            for patch in ../nh-builder/patches/5.10/*.patch; do
+              patch -p1 --forward < "$patch" || true
+            done
+          fi
 
+          # Update this path if your 5.10 repo uses a different defconfig name
           DEFCONFIG="arch/arm64/configs/exynos7870-on7xelte_defconfig"
           cat << 'EOF' >> $DEFCONFIG
           CONFIG_MAC80211=y
@@ -46,7 +47,7 @@ jobs:
           CONFIG_RT2800USB=y
           CONFIG_RTL8187=y
           CONFIG_USB_GADGET=y
-          CONFIG_USB_G_ANDROID=y
+          CONFIG_USB_CONFIGFS=y
           CONFIG_USB_CONFIGFS_F_HID=y
           CONFIG_BT=y
           CONFIG_BT_RFCOMM=y
@@ -54,7 +55,6 @@ jobs:
           CONFIG_BT_HCIBTUSB=y
           CONFIG_MODULES=y
           CONFIG_MODULE_UNLOAD=y
-          CONFIG_DEVPTS_MULTIPLE_INSTANCES=y
           EOF
 
       - name: Compile Kernel Image & DTBs
@@ -62,8 +62,7 @@ jobs:
         run: |
           export ARCH=arm64
           export SUBARCH=arm64
-          export CROSS_COMPILE=$(pwd)/../toolchain/bin/aarch64-linux-android-
-          export ANDROID_MAJOR_VERSION=q
+          export CROSS_COMPILE=aarch64-linux-gnu-
 
           make exynos7870-on7xelte_defconfig
           make -j$(nproc) Image dtbs
@@ -72,11 +71,11 @@ jobs:
         run: |
           mkdir -p out
           cp kernel/arch/arm64/boot/Image out/
-          cat kernel/arch/arm64/boot/dts/exynos7870-on7xelte_*.dtb > out/dtb
-          zip -r9 NetHunter-on7xelte-Image-DTB.zip out/
+          find kernel/arch/arm64/boot/dts/ -name "*on7xelte*.dtb" -exec cat {} + > out/dtb || true
+          zip -r9 NetHunter-5.10-on7xelte.zip out/
 
       - name: Upload Build Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: NetHunter-on7xelte-Kernel
-          path: NetHunter-on7xelte-Image-DTB.zip
+          name: NetHunter-5.10-on7xelte
+          path: NetHunter-5.10-on7xelte.zip
